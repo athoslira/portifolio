@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alpha Dashboard | Control Tower</title>
+    
+    <!-- Bibliotecas -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <!-- Fontes Premium -->
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        alpha: '#FFB800',
+                        dark: { 
+                            bg: '#050505',
+                            card: '#111111',
+                            border: '#222222',
+                            hover: '#1a1a1a'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Rajdhani', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        body { background-color: #050505; color: #ffffff; overflow: hidden; }
+        
+        .glass-card {
+            background: rgba(17, 17, 17, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.8);
+        }
+
+        .gold-gradient { background: linear-gradient(180deg, rgba(255, 184, 0, 0.25) 0%, rgba(0,0,0,0) 100%); border-top: 4px solid #FFB800; }
+        .silver-gradient { background: linear-gradient(180deg, rgba(192, 192, 192, 0.15) 0%, rgba(0,0,0,0) 100%); border-top: 4px solid #C0C0C0; }
+        .bronze-gradient { background: linear-gradient(180deg, rgba(205, 127, 50, 0.15) 0%, rgba(0,0,0,0) 100%); border-top: 4px solid #CD7F32; }
+
+        .bar-animate { transition: height 1.2s cubic-bezier(0.34, 1.56, 0.64, 1); }
+        .progress-bar { transition: width 1s ease-out; }
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.4s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #050505; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #FFB800; }
+        
+        [v-cloak] { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="app" class="flex h-screen text-sm md:text-base selection:bg-alpha selection:text-black" v-cloak>
+
+    <!-- SIDEBAR -->
+    <aside class="w-20 lg:w-72 bg-dark-card border-r border-dark-border flex flex-col z-50 shadow-2xl relative">
+        <div class="h-24 flex items-center justify-center border-b border-dark-border p-6">
+            <img src="https://toyegzbckmtrvnfxbign.supabase.co/storage/v1/object/public/branding/Logomarca%20da%20Alpha.png" 
+                 alt="Alpha" class="h-full object-contain drop-shadow-[0_0_15px_rgba(255,184,0,0.2)]">
+        </div>
+        
+        <nav class="flex-1 py-8 px-3 space-y-2">
+            <div v-for="tab in tabs" :key="tab.id" @click="changeTab(tab.id)"
+                 class="flex items-center gap-4 px-4 py-4 rounded-xl cursor-pointer transition-all duration-300 group border border-transparent"
+                 :class="currentTab === tab.id ? 'bg-alpha text-black font-bold shadow-[0_0_20px_rgba(255,184,0,0.15)]' : 'text-gray-400 hover:bg-dark-hover hover:text-white hover:border-dark-border'">
+                <i :class="tab.icon" class="text-2xl"></i>
+                <span class="hidden lg:block font-display tracking-widest uppercase text-sm">{{ tab.label }}</span>
+            </div>
+        </nav>
+
+        <div class="p-6 border-t border-dark-border hidden lg:block">
+            <div class="flex items-center gap-3 bg-dark-bg p-3 rounded-lg border border-dark-border">
+                <div class="w-2 h-2 rounded-full animate-pulse" :class="connected ? 'bg-green-500 shadow-[0_0_8px_#22c55e]' : 'bg-red-500'"></div>
+                <div class="flex flex-col">
+                    <span class="text-[10px] text-gray-500 font-mono uppercase">Status API</span>
+                    <span class="text-xs font-bold text-white">{{ connected ? 'ONLINE' : 'OFFLINE' }}</span>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- MAIN -->
+    <main class="flex-1 flex flex-col relative bg-dark-bg">
+        
+        <header class="h-24 flex items-center justify-between px-8 z-20 border-b border-dark-border bg-dark-bg/95 backdrop-blur-md">
+            <div>
+                <h2 class="text-3xl font-display font-black text-white uppercase italic tracking-wide">{{ currentTabLabel }}</h2>
+                <p class="text-xs text-gray-500 font-medium mt-1 tracking-widest uppercase">
+                    {{ selectedFranchise === 'all' ? 'Visão Consolidada' : 'Franquia: ' + selectedFranchise }}
+                </p>
+            </div>
+            
+            <div class="flex items-center gap-3">
+                <div class="glass-card rounded-lg px-3 py-2 flex items-center gap-2">
+                    <i class="ph-bold ph-user text-alpha"></i>
+                    <select v-model="selectedFranchise" class="bg-transparent text-white outline-none cursor-pointer font-bold text-xs uppercase tracking-wide max-w-[150px]">
+                        <option value="all">Todas as Franquias</option>
+                        <option v-for="f in uniqueFranchises" :value="f">{{ f }}</option>
+                    </select>
+                </div>
+
+                <div class="glass-card rounded-lg px-3 py-2 flex items-center gap-2">
+                    <i class="ph-bold ph-calendar-blank text-alpha"></i>
+                    <select v-model="selectedMonth" class="bg-transparent text-white outline-none cursor-pointer font-bold text-xs uppercase tracking-wide">
+                        <option value="all">Todo o Período</option>
+                        <option v-for="m in uniqueMonths" :value="m">{{ m }}</option>
+                    </select>
+                </div>
+                
+                <button @click="fetchData" class="w-10 h-10 glass-card rounded-lg flex items-center justify-center text-alpha hover:bg-alpha hover:text-black transition-all" title="Atualizar Dados">
+                    <i class="ph-bold ph-arrows-clockwise text-xl" :class="{'animate-spin': loading}"></i>
+                </button>
+            </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto p-8 z-10 scroll-smooth relative">
+            
+            <div v-if="loading && rawData.length === 0" class="absolute inset-0 flex flex-col items-center justify-center bg-dark-bg z-50">
+                <i class="ph-duotone ph-circle-notch text-5xl animate-spin text-alpha mb-4"></i>
+                <p class="font-display tracking-[0.2em] text-sm text-gray-500 uppercase">Buscando Histórico...</p>
+            </div>
+
+            <div v-else-if="!loading && !connected && rawData.length === 0" class="h-full flex flex-col items-center justify-center text-red-500 gap-4">
+                <i class="ph-duotone ph-warning-circle text-5xl"></i>
+                <p class="font-bold uppercase tracking-wide">Falha na conexão com API</p>
+                <button @click="fetchData" class="px-6 py-2 bg-red-900/20 border border-red-800 rounded text-xs uppercase hover:bg-red-900/40">Tentar Novamente</button>
+            </div>
+
+            <div v-else class="space-y-8 max-w-[1920px] mx-auto pb-10">
+                
+                <!-- ABA 1: VISÃO GERAL -->
+                <div v-if="currentTab === 'overview'" class="space-y-6 animate-fade-in">
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                        <kpi-card title="Faturamento Total" :value="formatMoney(totalBilling)" icon="ph-currency-dollar" color="text-green-400" border="border-green-500/20"></kpi-card>
+                        <kpi-card title="Contratos Fechados" :value="totalSales" icon="ph-handshake" color="text-alpha" border="border-yellow-500/20"></kpi-card>
+                        <kpi-card title="Investimento Ads" :value="formatMoney(totalInvest)" icon="ph-megaphone" color="text-blue-400" border="border-blue-500/20"></kpi-card>
+                        <kpi-card title="ROI Global" :value="totalROI + '%'" icon="ph-chart-line-up" :color="totalROI >= 0 ? 'text-white' : 'text-red-500'" border="border-gray-700"></kpi-card>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                         <kpi-card title="Ticket Médio" :value="formatMoney(ticketMedio)" icon="ph-ticket" color="text-yellow-200" border="border-yellow-500/10" small="true"></kpi-card>
+                         <kpi-card title="CAC Médio" :value="formatMoney(cacGlobal)" icon="ph-users" color="text-red-300" border="border-red-500/10" small="true"></kpi-card>
+                         <kpi-card title="Lucro Operacional (Est.)" :value="formatMoney(totalBilling - totalInvest)" icon="ph-coins" color="text-green-300" border="border-green-500/10" small="true"></kpi-card>
+                    </div>
+
+                    <div class="glass-card rounded-2xl p-8 h-[450px] relative">
+                        <div class="flex justify-between items-center mb-6">
+                            <h3 class="text-gray-500 text-xs font-bold uppercase tracking-widest">Tendência Financeira</h3>
+                            <div class="flex gap-4">
+                                <div class="flex items-center gap-2 text-[10px] font-bold text-gray-400 uppercase"><span class="w-3 h-3 bg-alpha rounded-sm"></span> Faturamento</div>
+                                <div class="flex items-center gap-2 text-[10px] font-bold text-gray-400 uppercase"><span class="w-3 h-3 bg-gray-700 rounded-sm"></span> Investimento</div>
+                            </div>
+                        </div>
+                        <div class="relative h-[350px] w-full">
+                            <canvas id="chartOverview"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ABA 2: RANKING -->
+                <div v-if="currentTab === 'ranking'" class="grid grid-cols-1 lg:grid-cols-3 gap-8 h-full animate-fade-in">
+                    
+                    <div class="lg:col-span-2 glass-card rounded-2xl p-8 flex flex-col relative overflow-hidden min-h-[600px]">
+                        <div class="flex justify-center mb-10 z-20">
+                            <div class="bg-black/60 p-1.5 rounded-xl border border-dark-border flex backdrop-blur-sm">
+                                <button @click="rankingMode = 'billing'" class="px-6 py-2 rounded-lg text-xs font-bold uppercase tracking-widest transition-all duration-300" :class="rankingMode === 'billing' ? 'bg-alpha text-black shadow-lg shadow-alpha/20' : 'text-gray-500 hover:text-white'">
+                                    💲 Faturamento
+                                </button>
+                                <button @click="rankingMode = 'sales'" class="px-6 py-2 rounded-lg text-xs font-bold uppercase tracking-widest transition-all duration-300" :class="rankingMode === 'sales' ? 'bg-white text-black shadow-lg' : 'text-gray-500 hover:text-white'">
+                                    🤝 Nº Vendas
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex-1 flex items-end justify-center gap-4 md:gap-8 pb-4 relative z-10">
+                            <!-- 2º -->
+                            <div class="w-1/3 flex flex-col items-center group">
+                                <div class="text-center mb-4 transform group-hover:-translate-y-2 transition-transform duration-500">
+                                    <div class="w-14 h-14 rounded-full border-2 border-gray-500 bg-dark-bg flex items-center justify-center text-xl font-bold text-gray-400 mb-3 shadow-lg">{{ getRank(1).initials }}</div>
+                                    <p class="font-bold text-white text-sm truncate w-24 md:w-32">{{ getRank(1).name }}</p>
+                                    <p class="font-mono text-xs mt-1" :class="rankingMode === 'billing' ? 'text-green-400' : 'text-white'">
+                                        {{ rankingMode === 'billing' ? formatMoney(getRank(1).val) : getRank(1).val }}
+                                    </p>
+                                </div>
+                                <div class="w-full h-40 silver-gradient rounded-t-lg flex justify-center pt-4 bar-animate border-x border-white/5" :style="{ height: getBarHeight(1) }">
+                                    <span class="font-display font-black text-5xl text-white/10">2</span>
+                                </div>
+                            </div>
+                            <!-- 1º -->
+                            <div class="w-1/3 flex flex-col items-center group -mt-8 z-20">
+                                <div class="text-center mb-4 transform group-hover:-translate-y-2 transition-transform duration-500">
+                                    <i class="ph-fill ph-crown text-4xl text-alpha mb-2 animate-bounce drop-shadow-[0_0_10px_rgba(255,184,0,0.6)]"></i>
+                                    <div class="w-20 h-20 rounded-full border-4 border-alpha bg-dark-bg flex items-center justify-center text-3xl font-bold text-alpha mb-3 shadow-[0_0_30px_rgba(255,184,0,0.2)]">{{ getRank(0).initials }}</div>
+                                    <p class="font-black text-white text-lg truncate w-28 md:w-40">{{ getRank(0).name }}</p>
+                                    <p class="font-mono text-black font-bold text-xs bg-alpha px-3 py-1 rounded-full mt-2 inline-block shadow-lg">
+                                        {{ rankingMode === 'billing' ? formatMoney(getRank(0).val) : getRank(0).val }}
+                                    </p>
+                                </div>
+                                <div class="w-full h-64 gold-gradient rounded-t-lg flex justify-center pt-4 bar-animate border-x border-alpha/10" :style="{ height: getBarHeight(0) }">
+                                    <span class="font-display font-black text-7xl text-alpha/10">1</span>
+                                </div>
+                            </div>
+                            <!-- 3º -->
+                            <div class="w-1/3 flex flex-col items-center group">
+                                <div class="text-center mb-4 transform group-hover:-translate-y-2 transition-transform duration-500">
+                                    <div class="w-14 h-14 rounded-full border-2 border-orange-800 bg-dark-bg flex items-center justify-center text-xl font-bold text-orange-700 mb-3 shadow-lg">{{ getRank(2).initials }}</div>
+                                    <p class="font-bold text-gray-400 text-sm truncate w-24 md:w-32">{{ getRank(2).name }}</p>
+                                    <p class="font-mono text-gray-600 text-xs mt-1">
+                                        {{ rankingMode === 'billing' ? formatMoney(getRank(2).val) : getRank(2).val }}
+                                    </p>
+                                </div>
+                                <div class="w-full h-28 bronze-gradient rounded-t-lg flex justify-center pt-4 bar-animate border-x border-orange-500/10" :style="{ height: getBarHeight(2) }">
+                                    <span class="font-display font-black text-5xl text-white/10">3</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div :class="selectedFranchise === 'all' ? 'lg:col-span-1' : 'lg:col-span-3'" class="glass-card rounded-2xl flex flex-col h-[600px] overflow-hidden shadow-card">
+                        <div class="p-6 border-b border-dark-border bg-black/20 flex justify-between items-center">
+                            <h3 class="text-gray-500 text-xs font-bold uppercase tracking-widest">Ranking Geral</h3>
+                            <span class="text-[10px] font-bold px-2 py-1 rounded bg-dark-bg border border-dark-border text-gray-400 uppercase">
+                                {{ rankingMode === 'billing' ? 'Por Receita' : 'Por Volume' }}
+                            </span>
+                        </div>
+                        <div class="overflow-y-auto p-4 space-y-3 custom-scroll flex-1">
+                            <div v-for="(item, idx) in sortedData" :key="idx" 
+                                 class="bg-[#161616] p-4 rounded-xl border border-dark-border flex items-center gap-4 hover:border-alpha/30 transition-all group">
+                                <div class="w-8 h-8 rounded-lg bg-dark-border flex items-center justify-center font-display font-bold text-gray-500 text-sm group-hover:text-white group-hover:bg-dark-border/80 transition-colors">
+                                    {{ idx + 1 }}
+                                </div>
+                                <div class="flex-1">
+                                    <div class="flex justify-between items-end mb-2">
+                                        <span class="font-bold text-gray-300 text-sm group-hover:text-white transition-colors">{{ item.franchise_name }}</span>
+                                        <span class="font-mono text-xs" :class="rankingMode === 'billing' ? 'text-green-400' : 'text-white'">
+                                            {{ rankingMode === 'billing' ? formatMoney(item.faturamento_total) : item.vendas_qtd }}
+                                        </span>
+                                    </div>
+                                    <div class="w-full h-1.5 bg-black rounded-full overflow-hidden">
+                                        <div class="h-full rounded-full progress-bar" 
+                                             :class="rankingMode === 'billing' ? 'bg-alpha' : 'bg-white'"
+                                             :style="{ width: ( (rankingMode==='billing' ? Number(item.faturamento_total) : Number(item.vendas_qtd)) / (getRank(0).val || 1) * 100) + '%' }">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ABA 3: SAÚDE (HEALTH) -->
+                <div v-if="currentTab === 'health'" class="grid grid-cols-1 lg:grid-cols-3 gap-8 h-full animate-fade-in">
+                    <div class="lg:col-span-1 glass-card rounded-2xl p-8 flex flex-col h-[500px]">
+                        <h3 class="text-gray-500 text-xs font-bold uppercase tracking-widest mb-6">Mix de Saúde (Rede)</h3>
+                        <div class="flex-1 relative"><canvas id="chartHealthPie"></canvas></div>
+                    </div>
+                    <div class="lg:col-span-2 glass-card rounded-2xl flex flex-col h-[500px] overflow-hidden">
+                        <div class="p-6 border-b border-dark-border flex justify-between items-center bg-red-900/5">
+                            <h3 class="text-red-500 font-bold uppercase tracking-widest flex items-center gap-2"><i class="ph-fill ph-warning"></i> Clientes em Risco</h3>
+                            <span class="text-xs text-red-400 bg-red-500/10 px-2 py-1 rounded">Ação Necessária</span>
+                        </div>
+                        <div class="overflow-y-auto p-4 custom-scroll">
+                            <table class="w-full text-left">
+                                <thead class="text-xs text-gray-600 uppercase font-bold border-b border-dark-border"><tr><th class="p-4">Franquia</th><th class="p-4 text-center">Score Médio</th><th class="p-4 text-right">Clientes em Risco</th></tr></thead>
+                                <tbody class="text-sm">
+                                    <tr v-for="f in riskFranchises" :key="f.franchise_name" class="hover:bg-red-500/5 transition-colors border-b border-dark-border last:border-0">
+                                        <td class="p-4 font-bold text-white">{{ f.franchise_name }}</td>
+                                        <td class="p-4 text-center font-mono" :class="f.score_saude_medio > 70 ? 'text-green-400 bg-green-900/20' : 'text-red-400 bg-red-900/20'">{{ f.score_saude_medio }}</td>
+                                        <td class="p-4 text-right"><span class="bg-red-500 text-black px-3 py-1 rounded-full font-bold shadow-lg shadow-red-900/20">{{ f.total_red }}</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <div v-if="riskFranchises.length === 0" class="h-full flex flex-col items-center justify-center text-gray-600 gap-2 py-20">
+                                <i class="ph-duotone ph-check-circle text-4xl text-green-500"></i>
+                                <p class="uppercase tracking-widest text-xs">Nenhum risco crítico detectado</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+    // 🚨🚨 URL DO WEBHOOK - COLOQUE A SUA AQUI 🚨🚨
+    const N8N_API_URL = 'https://n8nalpha.gleeze.com/webhook/api/dashboard-data'; 
+
+    createApp({
+        setup() {
+            const loading = ref(true);
+            const connected = ref(false);
+            const rawData = ref([]);
+            const currentTab = ref('ranking');
+            const selectedMonth = ref('all');
+            const selectedFranchise = ref('all');
+            const rankingMode = ref('billing');
+            
+            const tabs = [
+                { id: 'overview', label: 'Visão Geral', icon: 'ph-squares-four' },
+                { id: 'ranking', label: 'Ranking Comercial', icon: 'ph-trophy' },
+                { id: 'health', label: 'Saúde & Risco', icon: 'ph-heartbeat' }
+            ];
+
+            const currentTabLabel = computed(() => tabs.find(t => t.id === currentTab.value)?.label);
+
+            function changeTab(id) {
+                currentTab.value = id;
+                if (id === 'overview' || id === 'health') {
+                    // Força um tick para garantir que o DOM existe antes de criar o gráfico
+                    nextTick(() => renderChart());
+                }
+            }
+            
+            // Computeds otimizadas
+            const uniqueMonths = computed(() => {
+                if (!Array.isArray(rawData.value) || rawData.value.length === 0) return [];
+                return [...new Set(rawData.value.map(i => i.mes_referencia).filter(Boolean))].sort((a, b) => {
+                    const [ma, ya] = a.split('/'); const [mb, yb] = b.split('/');
+                    return (yb + mb) - (ya + ma); // Ano+Mês descrescente
+                });
+            });
+
+            const uniqueFranchises = computed(() => {
+                if (!Array.isArray(rawData.value) || rawData.value.length === 0) return [];
+                return [...new Set(rawData.value.map(i => i.franchise_name).filter(f => f))].sort();
+            });
+            
+            const filteredData = computed(() => {
+                let data = Array.isArray(rawData.value) ? rawData.value : [];
+                if (selectedMonth.value !== 'all') data = data.filter(i => i.mes_referencia === selectedMonth.value);
+                if (selectedFranchise.value !== 'all') data = data.filter(i => i.franchise_name === selectedFranchise.value);
+                return data;
+            });
+
+            const sortedData = computed(() => {
+                const data = [...filteredData.value];
+                if (rankingMode.value === 'billing') {
+                    return data.sort((a,b) => Number(b.faturamento_total || 0) - Number(a.faturamento_total || 0));
+                }
+                return data.sort((a,b) => Number(b.vendas_qtd || 0) - Number(a.vendas_qtd || 0));
+            });
+
+            // KPIs agregados
+            const totalBilling = computed(() => filteredData.value.reduce((s, i) => s + Number(i.faturamento_total || 0), 0));
+            const totalSales = computed(() => filteredData.value.reduce((s, i) => s + Number(i.vendas_qtd || 0), 0));
+            const totalInvest = computed(() => filteredData.value.reduce((s, i) => s + Number(i.invest_mkt || 0), 0));
+            
+            const totalROI = computed(() => {
+                if(totalInvest.value <= 0) return 0;
+                return ((totalBilling.value - totalInvest.value) / totalInvest.value * 100).toFixed(1);
+            });
+            
+            const ticketMedio = computed(() => totalSales.value > 0 ? totalBilling.value / totalSales.value : 0);
+            const cacGlobal = computed(() => totalSales.value > 0 ? totalInvest.value / totalSales.value : 0);
+            
+            // Risco
+            const riskFranchises = computed(() => {
+                return filteredData.value
+                    .filter(i => Number(i.total_red) > 0)
+                    .sort((a,b) => b.total_red - a.total_red);
+            });
+
+            const formatMoney = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+
+            // Helpers Pódio
+            const getRank = (index) => {
+                const item = sortedData.value[index];
+                if (!item) return { name: '-', val: 0, initials: '-' };
+                const name = item.franchise_name || "Desconhecido";
+                const names = name.split(' ');
+                const initials = names[0][0] + (names.length > 1 ? names[1][0] : '');
+                const val = rankingMode.value === 'billing' ? item.faturamento_total : item.vendas_qtd;
+                return { name: name, val: Number(val || 0), initials: initials.toUpperCase() };
+            };
+
+            const getBarHeight = (index) => {
+                // Se o valor for 0, altura 0 para não subir barra vazia
+                const val = getRank(index).val;
+                if (val <= 0) return '0px';
+                if(index === 0) return '260px';
+                if(index === 1) return '180px';
+                if(index === 2) return '120px';
+                return '0px';
+            };
+
+            const mockData = [{ franchise_name: 'Exemplo', mes_referencia: '12/2025', faturamento_total: 0, vendas_qtd: 0 }];
+
+            async function fetchData() {
+                loading.value = true;
+                try {
+                    const res = await fetch(N8N_API_URL);
+                    if (res.ok) {
+                        const json = await res.json();
+                        const data = Array.isArray(json) ? json : (json.data || []);
+                        rawData.value = data;
+                        connected.value = true;
+                        
+                        // Seleciona mês mais recente por padrão
+                        if(data.length > 0) {
+                            const months = [...new Set(data.map(i => i.mes_referencia).filter(Boolean))].sort((a, b) => {
+                                const [ma, ya] = a.split('/'); const [mb, yb] = b.split('/');
+                                return (yb + mb) - (ya + ma);
+                            });
+                            if(months.length > 0) selectedMonth.value = months[0];
+                        }
+                    } else throw new Error("API Error");
+                } catch (e) {
+                    console.warn("Usando Mock (Erro API)");
+                    connected.value = false;
+                    rawData.value = mockData;
+                } finally {
+                    loading.value = false;
+                    renderChart();
+                }
+            }
+
+            let chartInstance = null;
+            let chartPieInstance = null;
+
+            async function renderChart() {
+                await nextTick();
+
+                // 1. Gráfico Visão Geral
+                if (currentTab.value === 'overview') {
+                    const ctx = document.getElementById('chartOverview');
+                    if (ctx) {
+                        if (chartInstance) chartInstance.destroy();
+                        
+                        // Agrupa por mês para o gráfico de tendência
+                        // (Lógica simplificada: soma tudo do mês selecionado ou mostra todos se 'all')
+                        // Se 'all', mostra evolução temporal. Se mês fixo, mostra franquias.
+                        
+                        let labels, dataRev, dataInv;
+                        
+                        if(selectedMonth.value === 'all') {
+                            // Evolução Temporal
+                            const months = uniqueMonths.value.slice().reverse(); // Cronológico
+                            labels = months;
+                            dataRev = months.map(m => rawData.value.filter(i => i.mes_referencia === m).reduce((s, x) => s + Number(x.faturamento_total), 0));
+                            dataInv = months.map(m => rawData.value.filter(i => i.mes_referencia === m).reduce((s, x) => s + Number(x.invest_mkt), 0));
+                        } else {
+                            // Comparação Franquias (Top 10)
+                            const topFranchises = filteredData.value.slice(0, 10);
+                            labels = topFranchises.map(i => i.franchise_name);
+                            dataRev = topFranchises.map(i => i.faturamento_total);
+                            dataInv = topFranchises.map(i => i.invest_mkt);
+                        }
+
+                        chartInstance = new Chart(ctx, {
+                            type: 'bar',
+                            data: {
+                                labels: labels,
+                                datasets: [
+                                    { label: 'Faturamento', data: dataRev, backgroundColor: '#FFB800', borderRadius: 4 },
+                                    { label: 'Investimento', data: dataInv, backgroundColor: '#333333', borderRadius: 4 }
+                                ]
+                            },
+                            options: { 
+                                responsive: true, 
+                                maintainAspectRatio: false, 
+                                plugins: { legend: { display: false } }, 
+                                scales: { x: { grid: { display: false }, ticks: { color: '#666' } }, y: { grid: { color: '#222' }, ticks: { color: '#666' } } } 
+                            }
+                        });
+                    }
+                }
+
+                // 2. Gráfico Saúde
+                if (currentTab.value === 'health') {
+                    const ctxPie = document.getElementById('chartHealthPie');
+                    if (ctxPie) {
+                        if(chartPieInstance) chartPieInstance.destroy();
+                        
+                        const green = filteredData.value.reduce((s, i) => s + (i.total_green||0), 0);
+                        const yellow = filteredData.value.reduce((s, i) => s + (i.total_yellow||0), 0);
+                        const red = filteredData.value.reduce((s, i) => s + (i.total_red||0), 0);
+
+                        chartPieInstance = new Chart(ctxPie, {
+                            type: 'doughnut',
+                            data: {
+                                labels: ['Green', 'Yellow', 'Red'],
+                                datasets: [{
+                                    data: [green, yellow, red],
+                                    backgroundColor: ['#4ade80', '#facc15', '#ef4444'],
+                                    borderWidth: 0
+                                }]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: { legend: { position: 'right', labels: { color: 'white', font: {family: 'Inter'} } } }
+                            }
+                        });
+                    }
+                }
+            }
+
+            // Observadores para atualizar gráficos
+            watch([currentTab, selectedMonth, rankingMode, selectedFranchise], () => {
+                renderChart();
+            });
+
+            onMounted(fetchData);
+
+            return { 
+                rawData, currentTab, changeTab, tabs, currentTabLabel, 
+                uniqueMonths, uniqueFranchises, selectedMonth, selectedFranchise, 
+                rankingMode, filteredData, sortedData, 
+                totalBilling, totalSales, totalInvest, totalROI, ticketMedio, cacGlobal, 
+                formatMoney, fetchData, loading, connected, getRank, getBarHeight, riskFranchises 
+            };
+        }
+    }).component('kpi-card', {
+        props: ['title', 'value', 'icon', 'color', 'border', 'small'],
+        template: `
+        <div class="glass-card rounded-xl flex items-center gap-5 hover:border-alpha/30 transition-all duration-300 shadow-lg group" :class="[border, small ? 'p-4' : 'p-6']">
+            <div class="flex items-center justify-center rounded-2xl shadow-inner bg-black/40" :class="[color, small ? 'w-10 h-10 text-xl' : 'w-14 h-14 text-3xl']">
+                <i class="ph-fill" :class="icon"></i>
+            </div>
+            <div>
+                <p class="text-gray-500 font-bold uppercase tracking-widest mb-1" :class="small ? 'text-[10px]' : 'text-xs'">{{ title }}</p>
+                <p class="font-display font-bold text-white leading-none" :class="small ? 'text-xl' : 'text-3xl'">{{ value }}</p>
+            </div>
+        </div>
+        `
+    }).mount('#app');
+</script>
+
+</body>
+</html>
